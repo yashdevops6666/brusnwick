@@ -1,0 +1,99 @@
+name: Build & Deploy Services
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/**', 'frontend/**', 'helm/**']
+  workflow_dispatch:
+
+env:
+  RESOURCE_GROUP: brunswick-ai-prod
+  AKS_NAME: brunswick-aks-prod
+
+jobs:
+  build-and-deploy:
+    name: Build Docker images and deploy to AKS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get ACR details
+        run: |
+          ACR_NAME=$(az acr list -g $RESOURCE_GROUP --query '[0].name' -o tsv)
+          ACR_SERVER=$(az acr show -n $ACR_NAME --query loginServer -o tsv)
+          echo "ACR_NAME=$ACR_NAME" >> $GITHUB_ENV
+          echo "ACR_SERVER=$ACR_SERVER" >> $GITHUB_ENV
+          echo "IMAGE_TAG=${{ github.sha }}" >> $GITHUB_ENV
+
+      - name: Build and push — ai-gateway
+        run: |
+          az acr build --registry $ACR_NAME \
+            --image ai-gateway:$IMAGE_TAG \
+            services/ai-gateway/
+
+      - name: Build and push — rag-service
+        run: |
+          az acr build --registry $ACR_NAME \
+            --image rag-service:$IMAGE_TAG \
+            services/rag-service/
+
+      - name: Build and push — chat-service
+        run: |
+          az acr build --registry $ACR_NAME \
+            --image chat-service:$IMAGE_TAG \
+            services/chat-service/
+
+      - name: Build and push — doc-intelligence
+        run: |
+          az acr build --registry $ACR_NAME \
+            --image doc-intelligence:$IMAGE_TAG \
+            services/doc-intelligence/
+
+      - name: Build and push — frontend
+        run: |
+          az acr build --registry $ACR_NAME \
+            --image frontend:$IMAGE_TAG \
+            frontend/
+
+      - name: Get AKS credentials
+        run: |
+          az aks get-credentials \
+            --resource-group $RESOURCE_GROUP \
+            --name $AKS_NAME --overwrite-existing
+
+      - uses: azure/setup-helm@v4
+
+      - name: Helm deploy all services
+        run: |
+          for service in ai-gateway rag-service chat-service doc-intelligence frontend; do
+            echo "Deploying $service..."
+            helm upgrade --install $service helm/$service \
+              --set image.repository=$ACR_SERVER/$service \
+              --set image.tag=$IMAGE_TAG \
+              --set environment=prod \
+              --wait --timeout 5m \
+              --atomic
+          done
+
+      - name: Smoke test
+        run: |
+          echo "Checking pod status..."
+          kubectl get pods -A
+          kubectl rollout status deployment/rag-service --timeout=120s
+          kubectl rollout status deployment/chat-service --timeout=120s
+          echo "All services deployed successfully"
+
+      - name: Post deployment summary
+        run: |
+          echo "=== Deployment Summary ==="
+          echo "Commit: ${{ github.sha }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Time: $(date)"
+          kubectl get services

@@ -1,0 +1,33 @@
+replicaCount: 2
+image:
+  repository: ""
+  tag: "latest"
+  pullPolicy: Always
+service:
+  type: ClusterIP
+  port: 3001
+resources:
+  requests:
+    cpu: "200m"
+    memory: "256Mi"
+  limits:
+    cpu: "500m"
+    memory: "512Mi"
+env:
+  OPENAI_DEPLOYMENT: gpt-4o
+  EMBEDDING_DEPLOYMENT: text-embedding-3-large
+  SEARCH_INDEX: brunswick-docs
+  PORT: "3001"
+secretRefs:
+  - name: OPENAI_API_KEY
+    secretName: brunswick-secrets
+    secretKey: openai-api-key
+  - name: OPENAI_ENDPOINT
+    secretName: brunswick-secrets
+    secretKey: openai-endpoint
+  - name: SEARCH_ENDPOINT
+    secretName: brunswick-secrets
+    secretKey: search-endpoint
+  - name: SEARCH_API_KEY
+    secretName: brunswick-secrets
+    secretKey: search-api-key

@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+
+  ai-gateway:
+    build: ./services/ai-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - RAG_URL=http://rag-service:3001
+      - CHAT_URL=http://chat-service:3002
+      - DOC_URL=http://doc-intelligence:3003
+    depends_on:
+      - rag-service
+      - chat-service
+      - doc-intelligence
+    restart: unless-stopped
+
+  rag-service:
+    build: ./services/rag-service
+    ports:
+      - "3001:3001"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - SEARCH_ENDPOINT=${SEARCH_ENDPOINT}
+      - SEARCH_API_KEY=${SEARCH_API_KEY}
+      - SEARCH_INDEX=${SEARCH_INDEX:-brunswick-docs}
+      - PORT=3001
+    restart: unless-stopped
+
+  chat-service:
+    build: ./services/chat-service
+    ports:
+      - "3002:3002"
+    environment:
+      - COSMOS_ENDPOINT=${COSMOS_ENDPOINT}
+      - COSMOS_KEY=${COSMOS_KEY}
+      - COSMOS_DB=brunswick-ai
+      - PORT=3002
+    restart: unless-stopped
+
+  doc-intelligence:
+    build: ./services/doc-intelligence
+    ports:
+      - "3003:3003"
+    environment:
+      - RAG_URL=http://rag-service:3001
+      - FORM_RECOGNIZER_ENDPOINT=${FORM_RECOGNIZER_ENDPOINT}
+      - FORM_RECOGNIZER_KEY=${FORM_RECOGNIZER_KEY}
+      - PORT=3003
+    depends_on:
+      - rag-service
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - ai-gateway
+    restart: unless-stopped
+
